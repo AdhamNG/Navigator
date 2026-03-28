@@ -9,8 +9,10 @@ export async function readJsonResponse(res, options = {}) {
   const trimmed = (text ?? '').trim();
   if (!trimmed) {
     if (allowEmpty) return null;
+    const st = (res.statusText || '').trim();
+    const statusBit = st ? `${res.status} ${st}` : String(res.status);
     throw new Error(
-      `Empty response from server (${res.status} ${res.statusText || 'Error'}). Check deploy /api/multiset proxy and MultiSet API availability.`,
+      `Empty response body (HTTP ${statusBit}). If this is MultiSet auth, the /api/multiset proxy may be dropping the body on your host — set VITE_MULTISET_API_URL=https://api.multiset.ai at build time and whitelist this site in the MultiSet portal (CORS).`,
     );
   }
   try {
