@@ -4,7 +4,8 @@
   "description": "Run npm from repo root — forwards to the antimatpvs app folder",
   "scripts": {
     "dev": "npm --prefix antimatpvs run dev",
-    "build": "npm --prefix antimatpvs run build",
+    "postinstall": "npm ci --prefix antimatpvs",
+    "build": "npm ci --prefix antimatpvs && npm run build --prefix antimatpvs",
     "preview": "npm --prefix antimatpvs run preview"
   }
 }

@@ -1,13 +1,13 @@
-# Blueprint at repo root: app lives in antimatpvs/
+# Build from repo root so `antimatpvs` gets its own npm ci (vite lives there).
+# If the dashboard used rootDir: antimatpvs, npm ci at root would be skipped — keep commands explicit.
 # https://render.com/docs/blueprint-spec
 services:
   - type: web
     name: navme-editor
     runtime: node
     plan: free
-    rootDir: antimatpvs
-    buildCommand: npm ci && npm run build
-    startCommand: npm run preview
+    buildCommand: npm ci --prefix antimatpvs && npm run build --prefix antimatpvs
+    startCommand: npm run preview --prefix antimatpvs
     envVars:
       - key: NODE_VERSION
         value: '20'
