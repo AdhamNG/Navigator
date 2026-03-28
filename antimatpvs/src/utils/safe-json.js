@@ -12,7 +12,7 @@ export async function readJsonResponse(res, options = {}) {
     const st = (res.statusText || '').trim();
     const statusBit = st ? `${res.status} ${st}` : String(res.status);
     throw new Error(
-      `Empty response body (HTTP ${statusBit}). If this is MultiSet auth, the /api/multiset proxy may be dropping the body on your host — set VITE_MULTISET_API_URL=https://api.multiset.ai at build time and whitelist this site in the MultiSet portal (CORS).`,
+      `Empty response body (HTTP ${statusBit}). For MultiSet, production should call https://api.multiset.ai (not /api/multiset on vite preview). Whitelist this origin for CORS in the MultiSet portal.`,
     );
   }
   try {

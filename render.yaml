@@ -11,6 +11,3 @@ services:
     envVars:
       - key: NODE_VERSION
         value: '20'
-      # Browser calls api.multiset.ai directly (Vite bakes this in at build). Whitelist your Render URL in MultiSet.
-      - key: VITE_MULTISET_API_URL
-        value: https://api.multiset.ai
