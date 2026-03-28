@@ -1,0 +1,13 @@
+# Blueprint at repo root: app lives in antimatpvs/
+# https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: navme-editor
+    runtime: node
+    plan: free
+    rootDir: antimatpvs
+    buildCommand: npm ci && npm run build
+    startCommand: npm run preview
+    envVars:
+      - key: NODE_VERSION
+        value: '20'
