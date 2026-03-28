@@ -3,6 +3,7 @@
  *
  * Flow: Login form -> Auth -> Init editor layout + 3D scene -> Download map -> Ready
  */
+import './utils/patch-response-json.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { renderForm } from './ui/form.js';
 import { createStatusBar } from './ui/status.js';

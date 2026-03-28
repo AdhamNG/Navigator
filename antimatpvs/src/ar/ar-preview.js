@@ -10,6 +10,7 @@
  *
  * Designed to work WITHOUT Zappar SDK — pure getUserMedia + Three.js + MultiSet REST API.
  */
+import '../utils/patch-response-json.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { readJsonResponse } from '../utils/safe-json.js';
