@@ -30,10 +30,19 @@ export function encodeScenePayload(payload) {
  * @param {string} encoded from URL hash
  * @returns {{ v: number, items: Array<Record<string, unknown>> }|null}
  */
+function safeDecodeURIComponent(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 export function decodeScenePayload(encoded) {
   if (!encoded || typeof encoded !== 'string') return null;
   try {
-    const data = JSON.parse(base64UrlToUtf8(decodeURIComponent(encoded.trim())));
+    const raw = safeDecodeURIComponent(encoded.trim());
+    const data = JSON.parse(base64UrlToUtf8(raw));
     if (!data || data.v !== 1 || !Array.isArray(data.items)) return null;
     return data;
   } catch {

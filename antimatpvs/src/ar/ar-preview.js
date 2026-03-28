@@ -28,6 +28,8 @@ const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _targetPos = new THREE.Vector3();
 const _targetQuat = new THREE.Quaternion();
+const _poseYawFix = new THREE.Quaternion();
+const _axisY = new THREE.Vector3(0, 1, 0);
 
 /**
  * Camera requires a [secure context](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
@@ -101,6 +103,8 @@ export class ARPreview {
     this.onError = config.onError || (() => {});
     /** @type {{ v: number, items: Array<{t:string,p:number[],r:number[],s:number[],c:string}> }|null} */
     this.editorSceneBundle = config.editorScene && config.editorScene.items ? config.editorScene : null;
+    /** Extra world Y rotation (degrees) applied to VPS anchor quaternion — try 180 if content localizes but stays invisible (Three camera looks down -Z). */
+    this._mapYawExtraRad = THREE.MathUtils.degToRad(Number(config.mapYawExtraDeg) || 0);
   }
 
   async start() {
@@ -180,30 +184,67 @@ export class ARPreview {
     this.video.muted = true;
     this.video.className = 'ar-video-bg';
     this.container.appendChild(this.video);
-    await this.video.play();
+    this.video.playsInline = true;
+    await new Promise((resolve) => {
+      if (this.video.readyState >= 2) resolve();
+      else {
+        this.video.addEventListener('loadeddata', () => resolve(), { once: true });
+        setTimeout(resolve, 4000);
+      }
+    });
+    let playErr = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await this.video.play();
+        playErr = null;
+        break;
+      } catch (e) {
+        playErr = e;
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      }
+    }
+    if (playErr) {
+      throw new Error(
+        `Camera preview blocked (${playErr.message || playErr}). Tap Retry, use Safari (not in-app browser), and allow camera/mic for this site.`,
+      );
+    }
   }
 
   _initThreeScene() {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+      failIfMajorPerformanceCaveat: false,
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.domElement.className = 'ar-three-canvas';
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
 
     const track = this.videoStream.getVideoTracks()[0];
+    if (!track) {
+      throw new Error('Camera stream has no video track.');
+    }
     const settings = track.getSettings();
-    const vw = settings.width || 1280;
-    const vh = settings.height || 720;
-    const fovY = 2 * Math.atan((vh / 2) / ((vw / 2) / Math.tan(Math.PI / 6))) * (180 / Math.PI);
+    const vw = settings.width > 0 ? settings.width : 1280;
+    const vh = settings.height > 0 ? settings.height : 720;
+    let fovY =
+      2 * Math.atan((vh / 2) / ((vw / 2) / Math.tan(Math.PI / 6))) * (180 / Math.PI);
+    if (!Number.isFinite(fovY) || fovY < 35 || fovY > 130) {
+      fovY = 72;
+    }
 
-    this.camera = new THREE.PerspectiveCamera(fovY || 60, w / h, 0.01, 1000);
+    const aspect = w / Math.max(h, 1);
+    this.camera = new THREE.PerspectiveCamera(fovY, aspect, 0.05, 2500);
     this.camera.position.set(0, 0, 0);
 
     const ambient = new THREE.AmbientLight(0xffffff, 0.7);
@@ -265,14 +306,14 @@ export class ARPreview {
 
       /** Point clouds + lit GLB materials often disappear on phone (black / depth). Use unlit overlay draw. */
       gltf.scene.traverse((child) => {
-        if (child.isPoints) {
+        if (child.isPoints && child.geometry) {
           const hasVC = !!child.geometry?.attributes?.color;
           child.material = new THREE.PointsMaterial({
             color: 0xffffff,
             vertexColors: hasVC,
-            size: 0.028,
+            size: 0.035,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.75,
             depthTest: false,
             depthWrite: false,
             sizeAttenuation: true,
@@ -280,7 +321,18 @@ export class ARPreview {
           child.renderOrder = 2;
           return;
         }
-        if (!child.isMesh || !child.material) return;
+        if (child.isLine && child.geometry) {
+          child.material = new THREE.LineBasicMaterial({
+            color: 0xaaaaaa,
+            transparent: true,
+            opacity: 0.7,
+            depthTest: false,
+            depthWrite: false,
+          });
+          child.renderOrder = 2;
+          return;
+        }
+        if (!child.isMesh || !child.material || !child.geometry) return;
         const toBasic = (old) => {
           const hasVC = !!child.geometry?.attributes?.color;
           const col = old?.color?.getHex ? old.color.getHex() : 0xcccccc;
@@ -458,6 +510,10 @@ export class ARPreview {
 
       const vw = this.video.videoWidth;
       const vh = this.video.videoHeight;
+      if (vw < 8 || vh < 8) {
+        this.localizing = false;
+        return;
+      }
       const focalLength = (vw / 2) / Math.tan(Math.PI / 6);
 
       const fd = buildLocalizeFormData(blob, this.mapCode, vw, vh, focalLength);
@@ -504,6 +560,10 @@ export class ARPreview {
             rot.z ?? rot[2] ?? 0,
             rot.w ?? rot[3] ?? 1,
           );
+          if (this._mapYawExtraRad !== 0) {
+            _poseYawFix.setFromAxisAngle(_axisY, this._mapYawExtraRad);
+            _targetQuat.premultiply(_poseYawFix);
+          }
 
           if (!this.localized) {
             this.anchor.position.copy(_targetPos);

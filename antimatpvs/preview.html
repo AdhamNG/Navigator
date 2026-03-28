@@ -208,6 +208,11 @@
     const clientId = params.get('cid') || '';
     const clientSecret = params.get('cs') || '';
     const mapCode = params.get('map') || '';
+    const mapYawRaw = params.get('mapYaw');
+    const mapYawExtraDeg =
+      mapYawRaw !== null && mapYawRaw !== '' && Number.isFinite(Number(mapYawRaw))
+        ? Number(mapYawRaw)
+        : 0;
 
     const editorScene = decodeSceneFromLocation(params, location.hash);
 
@@ -226,6 +231,7 @@
         clientId,
         clientSecret,
         mapCode,
+        mapYawExtraDeg,
         editorScene: editorScene || undefined,
         onStatus(msg) {
           statusEl.textContent = msg;
