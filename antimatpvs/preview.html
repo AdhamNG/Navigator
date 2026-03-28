@@ -213,6 +213,8 @@
       mapYawRaw !== null && mapYawRaw !== '' && Number.isFinite(Number(mapYawRaw))
         ? Number(mapYawRaw)
         : 0;
+    /** Default: inverse VPS pose (camera-in-map → map-to-camera). Add &pose=direct only if debugging old behavior. */
+    const poseMode = (params.get('pose') || '').toLowerCase() === 'direct' ? 'direct' : undefined;
 
     const editorScene = decodeSceneFromLocation(params, location.hash);
 
@@ -232,6 +234,7 @@
         clientSecret,
         mapCode,
         mapYawExtraDeg,
+        poseMode,
         editorScene: editorScene || undefined,
         onStatus(msg) {
           statusEl.textContent = msg;

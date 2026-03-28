@@ -311,7 +311,7 @@ export function createToolbar(container, callbacks) {
             <button class="preview-modal-copy" type="button">${icons.link} Copy</button>
           </div>
           <div class="preview-modal-qr" id="preview-qr"></div>
-          <p class="preview-modal-hint">Use <strong>Copy</strong> or QR — the link must keep the long <code>s=</code> (or <code>#scene=</code>) or your box/route data is lost. Viewport HTML overlays are not synced to AR yet. HTTPS + MultiSet CORS whitelist for this origin.</p>
+          <p class="preview-modal-hint">Use <strong>Copy</strong> or QR — the link must keep the long <code>s=</code> (or <code>#scene=</code>) or your box/route data is lost. Viewport HTML overlays are not synced to AR yet. If you localize but see nothing, try adding <code>&amp;mapYaw=180</code> to the URL. HTTPS + MultiSet CORS whitelist for this origin.</p>
         </div>
       </div>
     `;

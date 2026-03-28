@@ -30,6 +30,10 @@ const _targetPos = new THREE.Vector3();
 const _targetQuat = new THREE.Quaternion();
 const _poseYawFix = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
+/** VPS returns camera-in-map; we need map-to-camera to draw map geometry with camera at origin. */
+const _camQuatInMap = new THREE.Quaternion();
+const _scratchPos = new THREE.Vector3();
+const _eulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /**
  * Camera requires a [secure context](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
@@ -105,6 +109,11 @@ export class ARPreview {
     this.editorSceneBundle = config.editorScene && config.editorScene.items ? config.editorScene : null;
     /** Extra world Y rotation (degrees) applied to VPS anchor quaternion — try 180 if content localizes but stays invisible (Three camera looks down -Z). */
     this._mapYawExtraRad = THREE.MathUtils.degToRad(Number(config.mapYawExtraDeg) || 0);
+    /**
+     * MultiSet returns device pose in map frame. Default `inverse` applies map→camera so mesh + editor objects appear in view.
+     * Use `direct` only if debugging a different API shape (?pose=direct).
+     */
+    this._poseModeDirect = config.poseMode === 'direct';
   }
 
   async start() {
@@ -549,20 +558,41 @@ export class ARPreview {
         const rot = data.rotation || data.quaternion || data.orientation;
 
         if (pos && rot) {
-          _targetPos.set(
+          _scratchPos.set(
             pos.x ?? pos[0] ?? 0,
             pos.y ?? pos[1] ?? 0,
             pos.z ?? pos[2] ?? 0,
           );
-          _targetQuat.set(
-            rot.x ?? rot[0] ?? 0,
-            rot.y ?? rot[1] ?? 0,
-            rot.z ?? rot[2] ?? 0,
-            rot.w ?? rot[3] ?? 1,
-          );
+          const rw = rot.w ?? rot[3];
+          if (rw === undefined || rw === null) {
+            _eulerTmp.set(
+              Number(rot.x ?? rot[0]) || 0,
+              Number(rot.y ?? rot[1]) || 0,
+              Number(rot.z ?? rot[2]) || 0,
+            );
+            _camQuatInMap.setFromEuler(_eulerTmp);
+          } else {
+            _camQuatInMap.set(
+              Number(rot.x ?? rot[0]) || 0,
+              Number(rot.y ?? rot[1]) || 0,
+              Number(rot.z ?? rot[2]) || 0,
+              Number(rw) || 1,
+            );
+          }
+          _camQuatInMap.normalize();
+
           if (this._mapYawExtraRad !== 0) {
             _poseYawFix.setFromAxisAngle(_axisY, this._mapYawExtraRad);
-            _targetQuat.premultiply(_poseYawFix);
+            _camQuatInMap.premultiply(_poseYawFix);
+          }
+
+          if (this._poseModeDirect) {
+            _targetPos.copy(_scratchPos);
+            _targetQuat.copy(_camQuatInMap);
+          } else {
+            /** map → camera: p_cam = R⁻¹ (p_map − t)  →  anchor maps map verts into view at identity camera */
+            _targetQuat.copy(_camQuatInMap).invert();
+            _targetPos.copy(_scratchPos).applyQuaternion(_targetQuat).negate();
           }
 
           if (!this.localized) {
