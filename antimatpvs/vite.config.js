@@ -23,6 +23,10 @@ const previewPort = Number(process.env.PORT) || 4173;
 const previewStrictPort = Boolean(process.env.PORT);
 const devPort = Number(process.env.PORT) || 3000;
 
+/** Render static sites (and some dashboards) expect `dist/` at the Git repo root, not under `antimatpvs/`. */
+const isRender = process.env.RENDER === 'true';
+const buildOutDir = isRender ? resolve(__dirname, '../dist') : 'dist';
+
 export default defineConfig({
   optimizeDeps: {
     exclude: ['recast-navigation', '@recast-navigation/core', '@recast-navigation/generators', '@recast-navigation/three'],
@@ -53,6 +57,9 @@ export default defineConfig({
   },
   build: {
     target: 'esnext',
+    outDir: buildOutDir,
+    /** Required when `outDir` is outside the Vite project root (see Vite docs). */
+    emptyOutDir: isRender,
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
