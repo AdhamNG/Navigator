@@ -1,4 +1,5 @@
-# Render: New Web Service → connect this Git repo (root = this folder).
+# If the Git repo root is the parent folder, Render uses ../render.yaml (rootDir: antimatpvs).
+# If this folder is the repo root, use this file as the blueprint.
 # Dashboard: https://dashboard.render.com
 services:
   - type: web
