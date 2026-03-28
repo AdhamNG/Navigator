@@ -31,7 +31,8 @@ const OBJECT_TYPES = [
  * @param {(msg:string)=>void} callbacks.setStatus
  * @param {()=>void} [callbacks.onSaveNavMeshToFiles]
  * @param {()=>{clientId:string,clientSecret:string,mapCode:string}|null} [callbacks.getCredentials]
- * @param {()=>string} [callbacks.getSerializedPreviewScene] base64url scene for #scene= (Add primitives)
+ * @param {()=>string} [callbacks.getSerializedPreviewScene] base64url scene payload
+ * @param {()=>number} [callbacks.getPreviewSceneItemCount] count of exported editor objects
  */
 export function createToolbar(container, callbacks) {
   const bar = document.createElement('div');
@@ -275,10 +276,23 @@ export function createToolbar(container, callbacks) {
       cs: creds.clientSecret,
       map: creds.mapCode,
     });
-    let previewUrl = `${location.origin}/preview.html?${params.toString()}`;
     const sceneEnc = callbacks.getSerializedPreviewScene?.() ?? '';
+    const itemCount = callbacks.getPreviewSceneItemCount?.() ?? 0;
+
+    let previewUrl = `${location.origin}/preview.html?${params.toString()}`;
+    /** @type {'none'|'query'|'hash'} */
+    let sceneTransport = 'none';
     if (sceneEnc) {
-      previewUrl += `#scene=${sceneEnc}`;
+      const withQuery = new URLSearchParams(params);
+      withQuery.set('s', sceneEnc);
+      const candidate = `${location.origin}/preview.html?${withQuery.toString()}`;
+      if (candidate.length <= 7200) {
+        previewUrl = candidate;
+        sceneTransport = 'query';
+      } else {
+        previewUrl += `#scene=${sceneEnc}`;
+        sceneTransport = 'hash';
+      }
     }
 
     const overlay = document.createElement('div');
@@ -290,18 +304,33 @@ export function createToolbar(container, callbacks) {
           <button class="preview-modal-close" type="button">${icons.close}</button>
         </div>
         <div class="preview-modal-body">
-          <p class="preview-modal-desc">Open this URL on your phone. After VPS localizes, you’ll see the map mesh plus any <strong>box, sphere, plane…</strong> objects from the editor (refreshed each time you open Live Preview).</p>
+          <p class="preview-modal-desc">After VPS localizes on your phone, AR shows the <strong>map mesh</strong> plus editor objects below. Reopen Live Preview after editing so the link updates.</p>
+          <p class="preview-modal-scene-status" id="preview-scene-status"></p>
           <div class="preview-modal-url-row">
-            <input class="preview-modal-url" type="text" value="${previewUrl}" readonly />
+            <input class="preview-modal-url" type="text" readonly spellcheck="false" autocomplete="off" />
             <button class="preview-modal-copy" type="button">${icons.link} Copy</button>
           </div>
           <div class="preview-modal-qr" id="preview-qr"></div>
-          <p class="preview-modal-hint">Scan the QR code or copy the link. Use HTTPS on mobile for camera access. If VPS returns 403, add your dev URL (e.g. http://localhost:3000 or your LAN IP) to allowed domains in the MultiSet developer portal (CORS / domain whitelist).</p>
+          <p class="preview-modal-hint">Use <strong>Copy</strong> or QR — the link must keep the long <code>s=</code> (or <code>#scene=</code>) or your box/route data is lost. Viewport HTML overlays are not synced to AR yet. HTTPS + MultiSet CORS whitelist for this origin.</p>
         </div>
       </div>
     `;
     document.body.appendChild(overlay);
     previewModal = overlay;
+
+    const urlField = overlay.querySelector('.preview-modal-url');
+    urlField.value = previewUrl;
+
+    const statusEl = overlay.querySelector('#preview-scene-status');
+    if (sceneEnc && itemCount > 0) {
+      statusEl.innerHTML =
+        sceneTransport === 'query'
+          ? `<strong>${itemCount}</strong> editor object(s) embedded in this link (share-friendly).`
+          : `<strong>${itemCount}</strong> object(s) — scene is after <code>#</code>; copy the <em>full</em> URL or scan QR.`;
+    } else {
+      statusEl.textContent =
+        'No scene objects to sync — add primitives, routes, or markers, then open Live Preview again.';
+    }
 
     overlay.querySelector('.preview-modal-close').addEventListener('click', () => {
       overlay.remove();

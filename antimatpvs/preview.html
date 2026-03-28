@@ -202,15 +202,14 @@
 
   <script type="module">
     import { ARPreview } from '/src/ar/ar-preview.js';
-    import { decodeScenePayload } from '/src/utils/scene-preview-codec.js';
+    import { decodeSceneFromLocation } from '/src/utils/scene-preview-codec.js';
 
     const params = new URLSearchParams(location.search);
     const clientId = params.get('cid') || '';
     const clientSecret = params.get('cs') || '';
     const mapCode = params.get('map') || '';
 
-    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
-    const editorScene = decodeScenePayload(hashParams.get('scene') || '');
+    const editorScene = decodeSceneFromLocation(params, location.hash);
 
     const statusEl = document.getElementById('ar-status');
     const badgeEl = document.getElementById('ar-badge');

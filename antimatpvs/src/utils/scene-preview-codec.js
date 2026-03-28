@@ -1,5 +1,6 @@
 /**
- * Compact base64url encoding of editor scene for AR preview URL hash (#scene=…).
+ * Compact base64url encoding of editor scene for AR preview.
+ * Prefer `?s=` query param — many apps strip the URL hash when sharing.
  */
 function utf8ToBase64Url(json) {
   const bytes = new TextEncoder().encode(json);
@@ -38,4 +39,16 @@ export function decodeScenePayload(encoded) {
   } catch {
     return null;
   }
+}
+
+/**
+ * @param {URLSearchParams} searchParams from location.search
+ * @param {string} hash e.g. location.hash
+ */
+export function decodeSceneFromLocation(searchParams, hash) {
+  const fromQuery =
+    decodeScenePayload(searchParams.get('s') || searchParams.get('scene') || '');
+  if (fromQuery) return fromQuery;
+  const hp = new URLSearchParams(hash.replace(/^#/, ''));
+  return decodeScenePayload(hp.get('scene') || '');
 }

@@ -425,32 +425,116 @@ function round6(n) {
   return Math.round(n * 1e6) / 1e6;
 }
 
+/** @param {THREE.Vector3[]} points @param {number} maxPts */
+function downsamplePathPoints(points, maxPts) {
+  if (!points || points.length <= maxPts) return points;
+  const out = [];
+  const last = points.length - 1;
+  for (let i = 0; i < maxPts; i++) {
+    const t = i / (maxPts - 1);
+    const idx = Math.round(t * last);
+    out.push(points[idx]);
+  }
+  return out;
+}
+
 /**
- * Serialize Add-menu primitives (box, sphere, …) for AR Live Preview URL hash.
- * Transforms are in the same space as the MultiSet anchor (where VPS places content).
+ * Serialize editor objects for AR Live Preview (same space as MultiSet anchor).
+ * Includes primitives, navigation routes (+ path when available), breadcrumb paths, nav-mesh marker.
  */
 export function encodeSceneForPreviewUrl() {
   const items = [];
+  const getPathTriplets = (pathVecs, maxPts) => {
+    if (!pathVecs || pathVecs.length < 2) return null;
+    const pts = downsamplePathPoints(pathVecs, maxPts);
+    return pts.map((p) => [round6(p.x), round6(p.y), round6(p.z)]);
+  };
+
   for (const o of objects) {
-    if (!PREVIEW_SYNC_TYPES.has(o.type) || !o.mesh) continue;
-    const mesh = o.mesh;
-    let colorStr = '#ffffff';
-    try {
-      colorStr =
-        typeof o.color === 'string' ? o.color : `#${new THREE.Color(o.color ?? 0xffffff).getHexString()}`;
-    } catch {
-      colorStr = '#ffffff';
+    if (PREVIEW_SYNC_TYPES.has(o.type) && o.mesh) {
+      const mesh = o.mesh;
+      let colorStr = '#ffffff';
+      try {
+        colorStr =
+          typeof o.color === 'string' ? o.color : `#${new THREE.Color(o.color ?? 0xffffff).getHexString()}`;
+      } catch {
+        colorStr = '#ffffff';
+      }
+      items.push({
+        t: o.type,
+        p: [round6(mesh.position.x), round6(mesh.position.y), round6(mesh.position.z)],
+        r: [round6(mesh.rotation.x), round6(mesh.rotation.y), round6(mesh.rotation.z)],
+        s: [round6(mesh.scale.x), round6(mesh.scale.y), round6(mesh.scale.z)],
+        c: colorStr,
+      });
+      continue;
     }
-    items.push({
-      t: o.type,
-      p: [round6(mesh.position.x), round6(mesh.position.y), round6(mesh.position.z)],
-      r: [round6(mesh.rotation.x), round6(mesh.rotation.y), round6(mesh.rotation.z)],
-      s: [round6(mesh.scale.x), round6(mesh.scale.y), round6(mesh.scale.z)],
-      c: colorStr,
-    });
+
+    if (o.type === 'route' && o.route) {
+      const st = o.route.state;
+      const rawPath = st.pathPoints || [];
+      const path = getPathTriplets(rawPath, 96);
+      items.push({
+        t: 'route',
+        o: [round6(st.origin.x), round6(st.origin.y), round6(st.origin.z)],
+        d: [round6(st.destination.x), round6(st.destination.y), round6(st.destination.z)],
+        ...(path ? { path } : {}),
+      });
+      continue;
+    }
+
+    if (o.type === 'navBreadcrumbs' && o.crumbs) {
+      const rid = o.crumbs.state.routeId;
+      const routeEntry = rid ? objects.find((x) => x.id === rid) : null;
+      const rawPath = routeEntry?.route?.state?.pathPoints;
+      const path = getPathTriplets(rawPath, 72);
+      if (path) {
+        items.push({
+          t: 'crumbs',
+          gap: round6(o.crumbs.state.gap || 0.3),
+          path,
+        });
+      }
+      continue;
+    }
+
+    if (o.type === 'navigationMesh' && o.navMeshGroup) {
+      const g = o.navMeshGroup;
+      let colorStr = '#22ff88';
+      try {
+        colorStr =
+          typeof o.color === 'string' ? o.color : `#${new THREE.Color(o.color ?? 0x22ff88).getHexString()}`;
+      } catch {
+        colorStr = '#22ff88';
+      }
+      items.push({
+        t: 'sphere',
+        p: [round6(g.position.x), round6(g.position.y), round6(g.position.z)],
+        r: [round6(g.rotation.x), round6(g.rotation.y), round6(g.rotation.z)],
+        s: [round6(g.scale.x * 0.56), round6(g.scale.y * 0.56), round6(g.scale.z * 0.56)],
+        c: colorStr,
+      });
+    }
   }
+
   if (items.length === 0) return '';
   return encodeScenePayload({ v: 1, items });
+}
+
+/** For Live Preview UI (object count without decoding payload). */
+export function countPreviewExportItems() {
+  let n = 0;
+  for (const o of objects) {
+    if (PREVIEW_SYNC_TYPES.has(o.type) && o.mesh) n++;
+    else if (o.type === 'route' && o.route) n++;
+    else if (o.type === 'navBreadcrumbs' && o.crumbs) {
+      const rid = o.crumbs.state.routeId;
+      const routeEntry = rid ? objects.find((x) => x.id === rid) : null;
+      const rawPath = routeEntry?.route?.state?.pathPoints;
+      if (rawPath && rawPath.length >= 2) n++;
+    } else if (o.type === 'navigationMesh' && o.navMeshGroup) n++;
+  }
+  return n;
 }
 
 /**

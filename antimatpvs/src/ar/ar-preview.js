@@ -284,20 +284,84 @@ export class ARPreview {
     let n = 0;
     for (const it of bundle.items) {
       const type = it.t;
-      if (!type || !PREVIEW_SYNC_TYPES.has(type)) continue;
-      const mesh = createPrimitiveMesh(type, it.c);
-      if (!mesh) continue;
-      const p = it.p || [0, 0, 0];
-      const r = it.r || [0, 0, 0];
-      const s = it.s || [1, 1, 1];
-      mesh.position.set(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0);
-      mesh.rotation.set(Number(r[0]) || 0, Number(r[1]) || 0, Number(r[2]) || 0);
-      mesh.scale.set(Number(s[0]) || 1, Number(s[1]) || 1, Number(s[2]) || 1);
-      mesh.name = `Editor_${type}_${n++}`;
-      this.anchor.add(mesh);
+      if (!type) continue;
+
+      if (type === 'route') {
+        const o = it.o || [0, 0, 0];
+        const d = it.d || [1, 0, 1];
+        const oV = new THREE.Vector3(Number(o[0]) || 0, Number(o[1]) || 0, Number(o[2]) || 0);
+        const dV = new THREE.Vector3(Number(d[0]) || 0, Number(d[1]) || 0, Number(d[2]) || 0);
+        const pts =
+          Array.isArray(it.path) && it.path.length >= 2
+            ? it.path.map((p) => new THREE.Vector3(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0))
+            : [oV, dV];
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+        const line = new THREE.Line(
+          lineGeo,
+          new THREE.LineBasicMaterial({ color: 0x00aaff, depthTest: false, transparent: true, opacity: 0.95 }),
+        );
+        line.renderOrder = 998;
+        line.name = `Editor_route_${n}`;
+        this.anchor.add(line);
+
+        const addMarker = (pos, col) => {
+          const m = new THREE.Mesh(
+            new THREE.SphereGeometry(0.28, 16, 16),
+            new THREE.MeshBasicMaterial({
+              color: col,
+              depthTest: false,
+              transparent: true,
+              opacity: 0.9,
+            }),
+          );
+          m.position.copy(pos);
+          m.renderOrder = 997;
+          this.anchor.add(m);
+        };
+        addMarker(oV, 0x00ff88);
+        addMarker(dV, 0xff3366);
+        n++;
+        continue;
+      }
+
+      if (type === 'crumbs' && Array.isArray(it.path) && it.path.length >= 2) {
+        const pathVecs = it.path.map(
+          (p) => new THREE.Vector3(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0),
+        );
+        const step = Math.max(1, Math.floor(pathVecs.length / 28));
+        for (let i = 0; i < pathVecs.length; i += step) {
+          const m = new THREE.Mesh(
+            new THREE.SphereGeometry(0.06, 8, 8),
+            new THREE.MeshBasicMaterial({
+              color: 0xffffff,
+              depthTest: false,
+              transparent: true,
+              opacity: 0.85,
+            }),
+          );
+          m.position.copy(pathVecs[i]);
+          m.renderOrder = 996;
+          this.anchor.add(m);
+        }
+        n++;
+        continue;
+      }
+
+      if (PREVIEW_SYNC_TYPES.has(type)) {
+        const mesh = createPrimitiveMesh(type, it.c);
+        if (!mesh) continue;
+        const p = it.p || [0, 0, 0];
+        const r = it.r || [0, 0, 0];
+        const s = it.s || [1, 1, 1];
+        mesh.position.set(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0);
+        mesh.rotation.set(Number(r[0]) || 0, Number(r[1]) || 0, Number(r[2]) || 0);
+        mesh.scale.set(Number(s[0]) || 1, Number(s[1]) || 1, Number(s[2]) || 1);
+        mesh.name = `Editor_${type}_${n++}`;
+        this.anchor.add(mesh);
+      }
     }
     if (n > 0) {
-      console.info(`[ar-preview] Loaded ${n} editor object(s) into VPS anchor`);
+      console.info(`[ar-preview] Loaded ${n} editor layer(s) into VPS anchor`);
     }
   }
 
