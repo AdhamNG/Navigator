@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { readJsonResponse } from '../utils/safe-json.js';
 import { multisetApiUrl } from '../utils/multiset-api-base.js';
-import { createPrimitiveMesh, PREVIEW_SYNC_TYPES } from './scene-primitives.js';
+import { createPrimitiveMeshForAR, PREVIEW_SYNC_TYPES } from './scene-primitives.js';
 
 /** Matches MultiSet REST (see https://docs.multiset.ai/basics/rest-api-docs/map-query ) */
 const VPS_QUERY_SINGLE = multisetApiUrl('/v1/vps/map/query-form');
@@ -119,6 +119,10 @@ export class ARPreview {
 
       if (this.editorSceneBundle) {
         this._loadEditorOverlay(this.editorSceneBundle);
+      } else {
+        console.warn(
+          '[ar-preview] No editor scene in URL. In NavMe Editor click Live Preview after adding objects so the link includes ?s=… (scene data).',
+        );
       }
 
       this.onStatus('Ready — point at mapped area');
@@ -259,15 +263,43 @@ export class ARPreview {
       });
       gltf.scene.name = 'MapMesh';
 
-      gltf.scene.traverse(child => {
-        if (child.isMesh && child.material) {
-          const mats = Array.isArray(child.material) ? child.material : [child.material];
-          mats.forEach(m => {
-            if (m.transparent === undefined) m.transparent = false;
-            m.opacity = 0.6;
-            m.transparent = true;
+      /** Point clouds + lit GLB materials often disappear on phone (black / depth). Use unlit overlay draw. */
+      gltf.scene.traverse((child) => {
+        if (child.isPoints) {
+          const hasVC = !!child.geometry?.attributes?.color;
+          child.material = new THREE.PointsMaterial({
+            color: 0xffffff,
+            vertexColors: hasVC,
+            size: 0.028,
+            transparent: true,
+            opacity: 0.72,
+            depthTest: false,
+            depthWrite: false,
+            sizeAttenuation: true,
           });
+          child.renderOrder = 2;
+          return;
         }
+        if (!child.isMesh || !child.material) return;
+        const toBasic = (old) => {
+          const hasVC = !!child.geometry?.attributes?.color;
+          const col = old?.color?.getHex ? old.color.getHex() : 0xcccccc;
+          return new THREE.MeshBasicMaterial({
+            color: hasVC ? 0xffffff : col,
+            vertexColors: hasVC,
+            transparent: true,
+            opacity: 0.58,
+            depthTest: false,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          });
+        };
+        if (Array.isArray(child.material)) {
+          child.material = child.material.map(toBasic);
+        } else {
+          child.material = toBasic(child.material);
+        }
+        child.renderOrder = 2;
       });
 
       this.anchor.add(gltf.scene);
@@ -348,7 +380,7 @@ export class ARPreview {
       }
 
       if (PREVIEW_SYNC_TYPES.has(type)) {
-        const mesh = createPrimitiveMesh(type, it.c);
+        const mesh = createPrimitiveMeshForAR(type, it.c);
         if (!mesh) continue;
         const p = it.p || [0, 0, 0];
         const r = it.r || [0, 0, 0];

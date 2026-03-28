@@ -44,3 +44,35 @@ export function createPrimitiveMesh(type, colorStr) {
 }
 
 export const PREVIEW_SYNC_TYPES = new Set(['box', 'sphere', 'cylinder', 'plane', 'cone', 'torus']);
+
+/**
+ * AR / mobile overlay: MeshStandardMaterial often renders black (no env map, weak lights).
+ * Use unlit materials drawn above the camera feed (depthTest off), matching typical AR pass-through.
+ * @param {string} type
+ * @param {string} colorStr
+ * @returns {THREE.Mesh|null}
+ */
+export function createPrimitiveMeshForAR(type, colorStr) {
+  const geometry = createGeometryForPrimitiveType(type);
+  if (!geometry) return null;
+  let color = 0x4488ff;
+  try {
+    color = new THREE.Color(colorStr || '#ffffff').getHex();
+  } catch {
+    color = 0xffffff;
+  }
+  const material = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.94,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.renderOrder = 10;
+  if (type === 'plane') {
+    mesh.rotation.x = -Math.PI / 2;
+  }
+  return mesh;
+}
