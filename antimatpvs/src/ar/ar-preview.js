@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { readJsonResponse } from '../utils/safe-json.js';
 import { multisetApiUrl } from '../utils/multiset-api-base.js';
+import { createPrimitiveMesh, PREVIEW_SYNC_TYPES } from './scene-primitives.js';
 
 /** Matches MultiSet REST (see https://docs.multiset.ai/basics/rest-api-docs/map-query ) */
 const VPS_QUERY_SINGLE = multisetApiUrl('/v1/vps/map/query-form');
@@ -98,6 +99,8 @@ export class ARPreview {
     this.onStatus = config.onStatus || (() => {});
     this.onLocalized = config.onLocalized || (() => {});
     this.onError = config.onError || (() => {});
+    /** @type {{ v: number, items: Array<{t:string,p:number[],r:number[],s:number[],c:string}> }|null} */
+    this.editorSceneBundle = config.editorScene && config.editorScene.items ? config.editorScene : null;
   }
 
   async start() {
@@ -113,6 +116,10 @@ export class ARPreview {
 
       this.onStatus('Loading map mesh…');
       await this._loadMapMesh();
+
+      if (this.editorSceneBundle) {
+        this._loadEditorOverlay(this.editorSceneBundle);
+      }
 
       this.onStatus('Ready — point at mapped area');
       this._startRenderLoop();
@@ -266,6 +273,31 @@ export class ARPreview {
       this.anchor.add(gltf.scene);
     } catch (err) {
       console.warn('[ar-preview] mesh load:', err.message);
+    }
+  }
+
+  /**
+   * Recreate Add-menu primitives from the editor (same anchor space as VPS / map mesh).
+   */
+  _loadEditorOverlay(bundle) {
+    if (!bundle?.items?.length || !this.anchor) return;
+    let n = 0;
+    for (const it of bundle.items) {
+      const type = it.t;
+      if (!type || !PREVIEW_SYNC_TYPES.has(type)) continue;
+      const mesh = createPrimitiveMesh(type, it.c);
+      if (!mesh) continue;
+      const p = it.p || [0, 0, 0];
+      const r = it.r || [0, 0, 0];
+      const s = it.s || [1, 1, 1];
+      mesh.position.set(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0);
+      mesh.rotation.set(Number(r[0]) || 0, Number(r[1]) || 0, Number(r[2]) || 0);
+      mesh.scale.set(Number(s[0]) || 1, Number(s[1]) || 1, Number(s[2]) || 1);
+      mesh.name = `Editor_${type}_${n++}`;
+      this.anchor.add(mesh);
+    }
+    if (n > 0) {
+      console.info(`[ar-preview] Loaded ${n} editor object(s) into VPS anchor`);
     }
   }
 

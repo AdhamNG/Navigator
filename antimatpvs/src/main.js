@@ -92,6 +92,9 @@ const toolbar = createToolbar(editor.toolbarSlot, {
   getCredentials() {
     return _storedCredentials;
   },
+  getSerializedPreviewScene() {
+    return sceneObjects.encodeSceneForPreviewUrl();
+  },
 });
 
 function countAttachedFiles(objectId) {

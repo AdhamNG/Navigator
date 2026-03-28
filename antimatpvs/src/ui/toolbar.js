@@ -31,6 +31,7 @@ const OBJECT_TYPES = [
  * @param {(msg:string)=>void} callbacks.setStatus
  * @param {()=>void} [callbacks.onSaveNavMeshToFiles]
  * @param {()=>{clientId:string,clientSecret:string,mapCode:string}|null} [callbacks.getCredentials]
+ * @param {()=>string} [callbacks.getSerializedPreviewScene] base64url scene for #scene= (Add primitives)
  */
 export function createToolbar(container, callbacks) {
   const bar = document.createElement('div');
@@ -274,7 +275,11 @@ export function createToolbar(container, callbacks) {
       cs: creds.clientSecret,
       map: creds.mapCode,
     });
-    const previewUrl = `${location.origin}/preview.html?${params.toString()}`;
+    let previewUrl = `${location.origin}/preview.html?${params.toString()}`;
+    const sceneEnc = callbacks.getSerializedPreviewScene?.() ?? '';
+    if (sceneEnc) {
+      previewUrl += `#scene=${sceneEnc}`;
+    }
 
     const overlay = document.createElement('div');
     overlay.className = 'preview-modal-overlay';
@@ -285,7 +290,7 @@ export function createToolbar(container, callbacks) {
           <button class="preview-modal-close" type="button">${icons.close}</button>
         </div>
         <div class="preview-modal-body">
-          <p class="preview-modal-desc">Open this URL on your mobile device to view the AR experience. Point the camera at the mapped area to localize.</p>
+          <p class="preview-modal-desc">Open this URL on your phone. After VPS localizes, you’ll see the map mesh plus any <strong>box, sphere, plane…</strong> objects from the editor (refreshed each time you open Live Preview).</p>
           <div class="preview-modal-url-row">
             <input class="preview-modal-url" type="text" value="${previewUrl}" readonly />
             <button class="preview-modal-copy" type="button">${icons.link} Copy</button>

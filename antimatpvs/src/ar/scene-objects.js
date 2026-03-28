@@ -26,15 +26,8 @@ import {
   startBehaviorRuntimeOnMesh,
   refreshBehaviorRuntimeOnMesh,
 } from './behavior-runtime.js';
-
-const OBJECT_FACTORIES = {
-  box:      () => new THREE.BoxGeometry(1, 1, 1),
-  sphere:   () => new THREE.SphereGeometry(0.5, 32, 32),
-  cylinder: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32),
-  plane:    () => new THREE.PlaneGeometry(2, 2),
-  cone:     () => new THREE.ConeGeometry(0.5, 1, 32),
-  torus:    () => new THREE.TorusGeometry(0.5, 0.2, 16, 48),
-};
+import { createGeometryForPrimitiveType, PREVIEW_SYNC_TYPES } from './scene-primitives.js';
+import { encodeScenePayload } from '../utils/scene-preview-codec.js';
 
 const DEFAULT_COLORS = {
   box:              '#4488ff',
@@ -196,10 +189,8 @@ export function addObject(type) {
   if (type === 'navBreadcrumbs') return addNavBreadcrumbs();
   if (type === 'navigationMesh') return addNavigationMesh();
 
-  const factory = OBJECT_FACTORIES[type];
-  if (!factory) return null;
-
-  const geometry = factory();
+  const geometry = createGeometryForPrimitiveType(type);
+  if (!geometry) return null;
   const color = DEFAULT_COLORS[type] || '#ffffff';
   const material = new THREE.MeshStandardMaterial({
     color,
@@ -428,6 +419,38 @@ export function getSelected() {
 
 export function getObjects() {
   return objects;
+}
+
+function round6(n) {
+  return Math.round(n * 1e6) / 1e6;
+}
+
+/**
+ * Serialize Add-menu primitives (box, sphere, …) for AR Live Preview URL hash.
+ * Transforms are in the same space as the MultiSet anchor (where VPS places content).
+ */
+export function encodeSceneForPreviewUrl() {
+  const items = [];
+  for (const o of objects) {
+    if (!PREVIEW_SYNC_TYPES.has(o.type) || !o.mesh) continue;
+    const mesh = o.mesh;
+    let colorStr = '#ffffff';
+    try {
+      colorStr =
+        typeof o.color === 'string' ? o.color : `#${new THREE.Color(o.color ?? 0xffffff).getHexString()}`;
+    } catch {
+      colorStr = '#ffffff';
+    }
+    items.push({
+      t: o.type,
+      p: [round6(mesh.position.x), round6(mesh.position.y), round6(mesh.position.z)],
+      r: [round6(mesh.rotation.x), round6(mesh.rotation.y), round6(mesh.rotation.z)],
+      s: [round6(mesh.scale.x), round6(mesh.scale.y), round6(mesh.scale.z)],
+      c: colorStr,
+    });
+  }
+  if (items.length === 0) return '';
+  return encodeScenePayload({ v: 1, items });
 }
 
 /**
