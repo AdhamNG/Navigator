@@ -73,8 +73,8 @@ export function createToolbar(container, callbacks) {
 
     <div class="tb-group">
       <select class="tb-select" id="tb-view-mode" title="Viewport render mode">
-        <option value="material">Material</option>
-        <option value="wireframe" selected>Wireframe</option>
+        <option value="material" selected>Material</option>
+        <option value="wireframe">Wireframe</option>
         <option value="normals">Normals</option>
         <option value="uv">UV</option>
       </select>

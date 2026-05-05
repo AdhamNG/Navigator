@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { readJsonResponse } from '../utils/safe-json.js';
 import { multisetApiUrl } from '../utils/multiset-api-base.js';
+import { fetchPresignedAssetArrayBuffer } from '../utils/fetch-presigned-asset.js';
 import { createPrimitiveMeshForAR, PREVIEW_SYNC_TYPES } from './scene-primitives.js';
 
 /** Matches MultiSet REST (see https://docs.multiset.ai/basics/rest-api-docs/map-query ) */
@@ -303,9 +304,8 @@ export class ARPreview {
       const downloadUrl = fileData.url || fileData.downloadUrl || fileData.signedUrl || fileData.presignedUrl;
       if (!downloadUrl) return;
 
-      const glbRes = await fetch(downloadUrl);
-      if (!glbRes.ok) return;
-      const glbBuffer = await glbRes.arrayBuffer();
+      const glbBuffer = await fetchPresignedAssetArrayBuffer(downloadUrl);
+      if (!glbBuffer) return;
 
       const loader = new GLTFLoader();
       const gltf = await new Promise((resolve, reject) => {
@@ -313,17 +313,19 @@ export class ARPreview {
       });
       gltf.scene.name = 'MapMesh';
 
-      /** Point clouds + lit GLB materials often disappear on phone (black / depth). Use unlit overlay draw. */
+      /** Keep source materials/colors and only apply AR-safe tweaks (no forced gray replacement). */
       gltf.scene.traverse((child) => {
         if (child.isPoints && child.geometry) {
           const hasVC = !!child.geometry?.attributes?.color;
+          const src = child.material;
+          const srcColor = src?.color?.getHex?.() ?? 0xffffff;
           child.material = new THREE.PointsMaterial({
-            color: 0xffffff,
-            vertexColors: hasVC,
-            size: 0.035,
-            transparent: true,
-            opacity: 0.75,
-            depthTest: false,
+            color: srcColor,
+            vertexColors: hasVC || !!src?.vertexColors,
+            size: src?.size ?? 0.02,
+            transparent: src?.transparent ?? false,
+            opacity: src?.opacity ?? 1,
+            depthTest: true,
             depthWrite: false,
             sizeAttenuation: true,
           });
@@ -331,34 +333,34 @@ export class ARPreview {
           return;
         }
         if (child.isLine && child.geometry) {
+          const src = child.material;
+          const srcColor = src?.color?.getHex?.() ?? 0xaaaaaa;
           child.material = new THREE.LineBasicMaterial({
-            color: 0xaaaaaa,
-            transparent: true,
-            opacity: 0.7,
-            depthTest: false,
+            color: srcColor,
+            transparent: src?.transparent ?? false,
+            opacity: src?.opacity ?? 1,
+            depthTest: true,
             depthWrite: false,
           });
           child.renderOrder = 2;
           return;
         }
         if (!child.isMesh || !child.material || !child.geometry) return;
-        const toBasic = (old) => {
+        const tuneMaterial = (old) => {
           const hasVC = !!child.geometry?.attributes?.color;
-          const col = old?.color?.getHex ? old.color.getHex() : 0xcccccc;
-          return new THREE.MeshBasicMaterial({
-            color: hasVC ? 0xffffff : col,
-            vertexColors: hasVC,
-            transparent: true,
-            opacity: 0.58,
-            depthTest: false,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          });
+          if (hasVC && old.vertexColors !== true) {
+            old.vertexColors = true;
+          }
+          old.side = THREE.DoubleSide;
+          old.depthWrite = false;
+          old.depthTest = true;
+          old.needsUpdate = true;
+          return old;
         };
         if (Array.isArray(child.material)) {
-          child.material = child.material.map(toBasic);
+          child.material = child.material.map(tuneMaterial);
         } else {
-          child.material = toBasic(child.material);
+          child.material = tuneMaterial(child.material);
         }
         child.renderOrder = 2;
       });
@@ -459,16 +461,84 @@ export class ARPreview {
   }
 
   _findMeshKey(mapInfo) {
-    const candidates = ['file', 'meshFile', 'glbFile', 'modelFile', 'download'];
-    for (const key of candidates) {
-      if (mapInfo[key]) return mapInfo[key];
+    const candidates = [];
+    const directKeys = [
+      'file',
+      'meshFile',
+      'glbFile',
+      'modelFile',
+      'download',
+      'meshKey',
+      'meshFileKey',
+      'glbKey',
+      'fileKey',
+    ];
+    for (const key of directKeys) {
+      this._pushMeshCandidate(candidates, mapInfo[key]);
     }
-    if (mapInfo.files && typeof mapInfo.files === 'object') {
-      for (const k of Object.keys(mapInfo.files)) {
-        if (/\.glb$/i.test(k) || /mesh|model|3d/i.test(k)) return mapInfo.files[k];
+    this._pushMeshCandidate(candidates, mapInfo.mesh?.key);
+    this._pushMeshCandidate(candidates, mapInfo.mesh?.fileKey);
+    this._pushMeshCandidate(candidates, mapInfo.offlineBundle?.meshKey);
+    this._pushMeshCandidate(candidates, mapInfo.offlineBundle?.key);
+    this._pushMeshCandidate(candidates, mapInfo.offlineBundle?.glbKey);
+
+    if (Array.isArray(mapInfo.files)) {
+      for (const f of mapInfo.files) {
+        this._pushMeshCandidate(candidates, f?.key || f?.path || f?.name || f?.url);
+      }
+    } else if (mapInfo.files && typeof mapInfo.files === 'object') {
+      for (const v of Object.values(mapInfo.files)) {
+        this._pushMeshCandidate(candidates, v);
       }
     }
-    return null;
+
+    this._collectMeshCandidatesDeep(mapInfo, candidates);
+    return this._chooseBestMeshCandidate(candidates);
+  }
+
+  _pushMeshCandidate(out, value) {
+    if (!value || typeof value !== 'string') return;
+    const lower = value.toLowerCase();
+    if (lower.endsWith('.glb') || lower.endsWith('.gltf') || lower.includes('/mesh/')) {
+      out.push(value);
+    }
+  }
+
+  _collectMeshCandidatesDeep(obj, out, depth = 0) {
+    if (depth > 5 || !obj || typeof obj !== 'object') return;
+    for (const val of Object.values(obj)) {
+      if (typeof val === 'string') {
+        this._pushMeshCandidate(out, val);
+      } else if (val && typeof val === 'object') {
+        this._collectMeshCandidatesDeep(val, out, depth + 1);
+      }
+    }
+  }
+
+  _chooseBestMeshCandidate(candidates) {
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+    const unique = [...new Set(candidates.filter(Boolean))];
+    if (unique.length === 0) return null;
+
+    const score = (path) => {
+      const p = String(path).toLowerCase();
+      let s = 0;
+      if (p.endsWith('.glb')) s += 6;
+      if (p.endsWith('.gltf')) s += 4;
+      if (p.includes('textured')) s += 120;
+      if (p.includes('texture')) s += 100;
+      if (p.includes('albedo') || p.includes('diffuse') || p.includes('color')) s += 60;
+      if (p.includes('/mesh/')) s += 15;
+      if (p.includes('pointcloud') || p.includes('pcd')) s -= 80;
+      if (p.includes('navmesh') || p.includes('collision') || p.includes('occlusion')) s -= 90;
+      return s;
+    };
+
+    unique.sort((a, b) => score(b) - score(a));
+    const picked = unique[0] || null;
+    console.log('[ar-preview] mesh candidates:', unique);
+    console.log('[ar-preview] selected mesh key:', picked);
+    return picked;
   }
 
   _startRenderLoop() {

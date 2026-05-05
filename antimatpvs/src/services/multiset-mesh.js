@@ -8,6 +8,7 @@
  */
 import { readJsonResponse } from '../utils/safe-json.js';
 import { multisetApiUrl } from '../utils/multiset-api-base.js';
+import { fetchPresignedAssetArrayBuffer } from '../utils/fetch-presigned-asset.js';
 
 const MAP_INFO_URL = multisetApiUrl('/v1/vps/map');
 const FILE_URL = multisetApiUrl('/v1/file');
@@ -75,13 +76,11 @@ async function tryDownload(token, key) {
     return null;
   }
 
-  const glbRes = await fetch(downloadUrl);
-  if (!glbRes.ok) {
-    console.warn(`GLB download failed (${glbRes.status})`);
-    return null;
+  const buf = await fetchPresignedAssetArrayBuffer(downloadUrl);
+  if (!buf) {
+    console.warn('GLB download failed (direct + /api/proxy-external-fetch). Is `npm run dev` running?');
   }
-
-  return await glbRes.arrayBuffer();
+  return buf;
 }
 
 /**
@@ -89,38 +88,36 @@ async function tryDownload(token, key) {
  * Tries multiple known response shapes.
  */
 function findMeshKey(info) {
+  const candidates = [];
+
   // Direct fields
-  if (info.meshKey) return info.meshKey;
-  if (info.meshFileKey) return info.meshFileKey;
-  if (info.mesh?.key) return info.mesh.key;
-  if (info.mesh?.fileKey) return info.mesh.fileKey;
-  if (info.glbKey) return info.glbKey;
-  if (info.fileKey) return info.fileKey;
+  pushIfFile(candidates, info.meshKey);
+  pushIfFile(candidates, info.meshFileKey);
+  pushIfFile(candidates, info.mesh?.key);
+  pushIfFile(candidates, info.mesh?.fileKey);
+  pushIfFile(candidates, info.glbKey);
+  pushIfFile(candidates, info.fileKey);
 
   // Nested under map data
-  if (info.data?.meshKey) return info.data.meshKey;
-  if (info.map?.meshKey) return info.map.meshKey;
+  pushIfFile(candidates, info.data?.meshKey);
+  pushIfFile(candidates, info.map?.meshKey);
 
   // offlineBundle
-  if (info.offlineBundle?.meshKey) return info.offlineBundle.meshKey;
-  if (info.offlineBundle?.key) return info.offlineBundle.key;
-  if (info.offlineBundle?.glbKey) return info.offlineBundle.glbKey;
+  pushIfFile(candidates, info.offlineBundle?.meshKey);
+  pushIfFile(candidates, info.offlineBundle?.key);
+  pushIfFile(candidates, info.offlineBundle?.glbKey);
 
   // files array
   if (Array.isArray(info.files)) {
-    const glb = info.files.find(f => {
-      const path = (f.key || f.path || f.name || '').toLowerCase();
-      return path.endsWith('.glb') || path.endsWith('.gltf') ||
-        (f.type || '').toLowerCase().includes('mesh');
-    });
-    if (glb) return glb.key || glb.path || glb.url;
+    for (const f of info.files) {
+      pushIfFile(candidates, f?.key || f?.path || f?.name || f?.url);
+    }
   }
 
-  // Deep search: find any string value containing .glb
-  const found = deepFindGlb(info);
-  if (found) return found;
+  // Deep search: collect any GLB/GLTF-like strings
+  deepCollectGlb(info, candidates);
 
-  return null;
+  return chooseBestMeshCandidate(candidates);
 }
 
 /**
@@ -140,23 +137,47 @@ function buildFallbackKey(info) {
 /**
  * Recursively search an object for string values that look like GLB file keys.
  */
-function deepFindGlb(obj, depth = 0) {
-  if (depth > 5 || !obj || typeof obj !== 'object') return null;
-
-  for (const [key, val] of Object.entries(obj)) {
+function deepCollectGlb(obj, out, depth = 0) {
+  if (depth > 5 || !obj || typeof obj !== 'object') return;
+  for (const val of Object.values(obj)) {
     if (typeof val === 'string') {
-      const lower = val.toLowerCase();
-      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
-        return val;
-      }
-      // Also match paths that contain /Mesh/ or /mesh/
-      if (lower.includes('/mesh/') && (lower.includes('.glb') || lower.includes('.gltf'))) {
-        return val;
-      }
-    } else if (typeof val === 'object' && val !== null) {
-      const found = deepFindGlb(val, depth + 1);
-      if (found) return found;
+      pushIfFile(out, val);
+    } else if (val && typeof val === 'object') {
+      deepCollectGlb(val, out, depth + 1);
     }
   }
-  return null;
+}
+
+function pushIfFile(out, value) {
+  if (!value || typeof value !== 'string') return;
+  const lower = value.toLowerCase();
+  if (lower.endsWith('.glb') || lower.endsWith('.gltf') || lower.includes('/mesh/')) {
+    out.push(value);
+  }
+}
+
+function chooseBestMeshCandidate(candidates) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const unique = [...new Set(candidates.filter(Boolean))];
+  if (unique.length === 0) return null;
+
+  const score = (path) => {
+    const p = String(path).toLowerCase();
+    let s = 0;
+    if (p.endsWith('.glb')) s += 6;
+    if (p.endsWith('.gltf')) s += 4;
+    if (p.includes('textured')) s += 120;
+    if (p.includes('texture')) s += 100;
+    if (p.includes('albedo') || p.includes('diffuse') || p.includes('color')) s += 60;
+    if (p.includes('/mesh/')) s += 15;
+    if (p.includes('pointcloud') || p.includes('pcd')) s -= 80;
+    if (p.includes('navmesh') || p.includes('collision') || p.includes('occlusion')) s -= 90;
+    return s;
+  };
+
+  unique.sort((a, b) => score(b) - score(a));
+  const picked = unique[0] || null;
+  console.log('[multiset] mesh candidates:', unique);
+  console.log('[multiset] selected mesh key:', picked);
+  return picked;
 }

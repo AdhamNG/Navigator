@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
+import { externalFetchProxyPlugin } from './vite-plugin-external-fetch-proxy.js';
 
 /** Shared proxy: MultiSet API + strip browser Origin headers (avoids VPS 403). */
 const multisetProxy = {
@@ -28,6 +29,7 @@ const isRender = process.env.RENDER === 'true';
 const buildOutDir = isRender ? resolve(__dirname, '../dist') : 'dist';
 
 export default defineConfig({
+  plugins: [externalFetchProxyPlugin()],
   optimizeDeps: {
     exclude: ['recast-navigation', '@recast-navigation/core', '@recast-navigation/generators', '@recast-navigation/three'],
     include: ['monaco-editor'],

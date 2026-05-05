@@ -19,7 +19,7 @@ let transformControls;
 let multisetAnchor;
 let isInitialized = false;
 let _container = null;
-let currentRenderMode = 'wireframe';
+let currentRenderMode = 'material';
 let gridHelper = null;
 let axesHelper = null;
 /** Group under Scene for scene-level TS/JS behaviors (no user mesh required). */
